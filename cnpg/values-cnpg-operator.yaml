@@ -1,0 +1,24 @@
+# CloudNativePG operator — chart cnpg/cloudnative-pg 0.29.1 (operator 1.30.1)
+# Кластер: 1 control-plane (taint NoSchedule) + 1 worker (~3 CPU / ~2.5Gi allocatable),
+# нет Prometheus Operator, нет cert-manager, нет StorageClass.
+
+replicaCount: 1            # одна worker-нода — HA оператора смысла не имеет
+
+crds:
+  create: true             # CRD: Cluster, Backup, ScheduledBackup, Pooler, Database...
+
+config:
+  clusterWide: true        # один оператор на все namespace (faq-bot и будущие)
+
+monitoring:
+  podMonitorEnabled: false # нет CRD monitoring.coreos.com — иначе установка упадёт
+  grafanaDashboard:
+    create: false
+
+# Память на worker ограничена — фиксируем скромные requests/limits.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

@@ -1,0 +1,71 @@
+# faq-bot PostgreSQL — chart cnpg/cluster 0.9.0, operator CNPG 1.30.1
+# Стенд: 1 worker (~1Gi свободной памяти), StorageClass local-path (Retain).
+# Секреты создаются заранее (kubernetes.io/basic-auth):
+#   faq-bot-migrator — владелец БД, под ним идут миграции
+#   faq-bot-app      — роль API (только DML)
+
+fullnameOverride: faq-bot-pg   # сервисы faq-bot-pg-rw/-ro/-r, CA в секрете faq-bot-pg-ca
+
+type: postgresql
+mode: standalone
+
+version:
+  postgresql: "17"
+
+cluster:
+  instances: 1                 # одна worker-нода — реплики на той же ноде HA не дают
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+
+  storage:
+    size: 5Gi
+    storageClass: local-path
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+
+  # PDB при 1 инстансе блокирует drain ноды
+  enablePDB: false
+
+  # суперпользователь по сети не нужен; для отладки есть kubectl exec (peer auth)
+  enableSuperuserAccess: false
+
+  postgresql:
+    parameters:
+      max_connections: "50"
+      shared_buffers: "128MB"
+      effective_cache_size: "384MB"
+      work_mem: "4MB"
+      maintenance_work_mem: "32MB"
+      password_encryption: "scram-sha-256"
+
+  initdb:
+    database: faq_bot
+    owner: faq_bot_migrator
+    secret:
+      name: faq-bot-migrator
+    postInitApplicationSQL:
+      # роль создаём здесь, чтобы GRANT'ы не зависели от порядка;
+      # пароль ей выставит оператор из секрета faq-bot-app (managed roles ниже)
+      - CREATE ROLE faq_bot_app LOGIN
+      - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+      - GRANT USAGE ON SCHEMA public TO faq_bot_app
+      - ALTER DEFAULT PRIVILEGES FOR ROLE faq_bot_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO faq_bot_app
+      - ALTER DEFAULT PRIVILEGES FOR ROLE faq_bot_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO faq_bot_app
+
+  roles:
+    - name: faq_bot_app
+      ensure: present
+      login: true
+      superuser: false
+      passwordSecret:
+        name: faq-bot-app
+
+  monitoring:
+    enabled: false             # нет Prometheus Operator
+
+backups:
+  enabled: false               # TODO: S3/MinIO + ScheduledBackup перед продом
