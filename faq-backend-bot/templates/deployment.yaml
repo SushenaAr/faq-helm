@@ -1,3 +1,9 @@
+{{- $version := .Values.releaseVersion | default .Chart.AppVersion -}}
+{{- if not (has $version (list "0.0.1" "0.0.2" "0.0.3" "0.0.4")) -}}
+  {{- fail "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3 or 0.0.4" -}}
+{{- end -}}
+{{- $repository := required "image.repository must point to the backend image" .Values.image.repository -}}
+{{- $tag := .Values.image.tag | default $version -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,6 +34,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "faq-backend-bot.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- with .Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
@@ -38,12 +46,61 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          {{- if .Values.image.digest }}
+          image: {{ printf "%s@%s" $repository .Values.image.digest | quote }}
+          {{- else }}
+          image: {{ printf "%s:%s" $repository $tag | quote }}
+          {{- end }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/api"]
+          env:
+            - name: APP_ENV
+              value: {{ .Values.appEnv | quote }}
+            - name: HTTP_LISTEN_ADDR
+              value: {{ printf ":%v" .Values.containerPort | quote }}
+            - name: HTTP_SHUTDOWN_TIMEOUT
+              value: {{ .Values.httpShutdownTimeout | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "database.existingSecret is required" .Values.database.existingSecret | quote }}
+                  key: {{ .Values.database.key | quote }}
+            - name: SUPABASE_URL
+              value: {{ required "auth.supabaseUrl is required" .Values.auth.supabaseUrl | quote }}
+            - name: SUPABASE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "auth.existingSecret is required" .Values.auth.existingSecret | quote }}
+                  key: {{ .Values.auth.supabaseKey | quote }}
+            - name: AUTH_ORIGIN
+              value: {{ required "auth.origin is required" .Values.auth.origin | quote }}
+            - name: AUTH_ALLOW_INSECURE_HTTP
+              value: {{ .Values.auth.allowInsecureHttp | quote }}
+            {{- if has $version (list "0.0.3" "0.0.4") }}
+            - name: AGENT_CURSOR_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret | quote }}
+                  key: {{ required "auth.cursorKey is required for 0.0.3 and 0.0.4" .Values.auth.cursorKey | quote }}
+            {{- end }}
+            {{- if eq $version "0.0.4" }}
+            {{- if ne .Values.trial.requests nil }}
+            - name: TRIAL_REQUESTS
+              value: {{ .Values.trial.requests | quote }}
+            {{- end }}
+            {{- if ne .Values.trial.days nil }}
+            - name: TRIAL_DAYS
+              value: {{ .Values.trial.days | quote }}
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
-              containerPort: {{ .Values.service.port }}
+              containerPort: {{ .Values.containerPort }}
               protocol: TCP
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
@@ -56,13 +113,30 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.volumeMounts }}
+          {{- if or .Values.database.caSecretName .Values.volumeMounts }}
           volumeMounts:
+            {{- if .Values.database.caSecretName }}
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+            {{- end }}
+            {{- with .Values.volumeMounts }}
             {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
-      {{- with .Values.volumes }}
+      {{- if or .Values.database.caSecretName .Values.volumes }}
       volumes:
+        {{- if .Values.database.caSecretName }}
+        - name: pg-ca
+          secret:
+            secretName: {{ .Values.database.caSecretName | quote }}
+            items:
+              - key: {{ .Values.database.caKey | quote }}
+                path: ca.crt
+        {{- end }}
+        {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

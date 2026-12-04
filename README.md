@@ -1,6 +1,7 @@
 # faq-bot: PostgreSQL в Kubernetes (CloudNativePG)
 
-Инструкция по раскатке базы данных для `faq-bot-backend` (release 0.0.1) на стенд.
+Инструкция по установке PostgreSQL в Kubernetes. Для готовой БД используйте
+[инструкцию по установке приложения](DEPLOY.md).
 
 Схема:
 
@@ -16,7 +17,9 @@ StorageClass local-path ──► оператор CloudNativePG ──► Clust
 | `local-path/local-path-storage-v0.0.37.yaml` | local-path-provisioner (StorageClass `local-path`, `reclaimPolicy: Retain`) |
 | `cnpg/values-cnpg-operator.yaml` | values оператора, чарт `cnpg/cloudnative-pg` |
 | `cnpg/values-faq-bot-pg.yaml` | values кластера БД, чарт `cnpg/cluster` |
-| `faq-backend-bot/` | Helm-чарт приложения |
+| `faq-backend-bot/` | Helm-чарт Go API |
+| `faq-backend-bot-migrations/` | Helm-чарт Job для миграций PostgreSQL и выдачи прав API |
+| `faq-bot-frontend/` | Helm-чарт веб-кабинета из релиза 0.0.4 и Dockerfile для его сборки |
 
 ## Версии
 
@@ -80,7 +83,7 @@ kubectl get crd | grep postgresql.cnpg.io
 | Секрет | Роль | Назначение |
 |---|---|---|
 | `faq-bot-migrator` | `faq_bot_migrator` | владелец БД, под ним идут миграции (DDL) |
-| `faq-bot-app` | `faq_bot_app` | роль API, только DML (SELECT/INSERT/UPDATE/DELETE) |
+| `faq-bot-app` | `faq_bot_app` | роль API с правами, необходимыми для выбранного релиза |
 
 ```bash
 kubectl create ns faq-bot
@@ -121,7 +124,7 @@ kubectl -n faq-bot wait cluster/faq-bot-pg --for=condition=Ready --timeout=7m
 1. выпускает CA и TLS-сертификаты (CA лежит в секрете `faq-bot-pg-ca`);
 2. создаёт PVC и под `faq-bot-pg-1`;
 3. выполняет `initdb`: создаёт базу `faq_bot` с владельцем `faq_bot_migrator`;
-4. выполняет `postInitApplicationSQL`: создаёт роль `faq_bot_app`, убирает `CREATE` на схему `public` у `PUBLIC`, настраивает default privileges, чтобы `faq_bot_app` автоматически получал DML-права на таблицы мигратора;
+4. выполняет `postInitApplicationSQL`, чтобы создать роль `faq_bot_app`, отозвать `CREATE` на схему `public` у `PUBLIC` и выдать `USAGE` роли API. Права на таблицы и функции выдаёт Job после миграций;
 5. выставляет `faq_bot_app` пароль из секрета `faq-bot-app` (managed roles);
 6. создаёт сервисы `faq-bot-pg-rw` (primary), `faq-bot-pg-ro` (только реплики) и `faq-bot-pg-r` (любой инстанс).
 
@@ -187,7 +190,7 @@ kubectl -n faq-bot delete pod pg-e2e
 | CA | секрет `faq-bot-pg-ca`, ключ `ca.crt` |
 
 ```
-# мигратор (Job / init-контейнер)
+# мигратор (Job)
 DATABASE_URL=postgres://faq_bot_migrator:<pw>@faq-bot-pg-rw.faq-bot.svc:5432/faq_bot?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt
 # API
 DATABASE_URL=postgres://faq_bot_app:<pw>@faq-bot-pg-rw.faq-bot.svc:5432/faq_bot?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt
@@ -196,6 +199,7 @@ DATABASE_URL=postgres://faq_bot_app:<pw>@faq-bot-pg-rw.faq-bot.svc:5432/faq_bot?
 - В подах приложения CA (`faq-bot-pg-ca` → `ca.crt`) нужно смонтировать в `/etc/pg-ca`.
 - Для `verify-full` хост должен быть `faq-bot-pg-rw.faq-bot.svc`: это имя есть в сертификате.
 - Порядок запуска: сначала миграции под `faq_bot_migrator`, потом API.
+- Настройка секретов, запуск Job и установка чартов описаны в [DEPLOY.md](DEPLOY.md).
 - `max_connections = 50`. Сумма пулов соединений всех реплик API плюс мигратор должна быть меньше этого числа.
 
 Посмотреть пароль:

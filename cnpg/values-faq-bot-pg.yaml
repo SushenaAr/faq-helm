@@ -2,7 +2,7 @@
 # Стенд: 1 worker (~1Gi свободной памяти), StorageClass local-path (Retain).
 # Секреты создаются заранее (kubernetes.io/basic-auth):
 #   faq-bot-migrator — владелец БД, под ним идут миграции
-#   faq-bot-app      — роль API (только DML)
+#   faq-bot-app      — роль API, права выдаёт Job миграций
 
 fullnameOverride: faq-bot-pg   # сервисы faq-bot-pg-rw/-ro/-r, CA в секрете faq-bot-pg-ca
 
@@ -53,8 +53,7 @@ cluster:
       - CREATE ROLE faq_bot_app LOGIN
       - REVOKE CREATE ON SCHEMA public FROM PUBLIC
       - GRANT USAGE ON SCHEMA public TO faq_bot_app
-      - ALTER DEFAULT PRIVILEGES FOR ROLE faq_bot_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO faq_bot_app
-      - ALTER DEFAULT PRIVILEGES FOR ROLE faq_bot_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO faq_bot_app
+      # Права на объекты каждого релиза выдаёт чарт faq-backend-bot-migrations.
 
   roles:
     - name: faq_bot_app

@@ -5,13 +5,45 @@
 # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
 replicaCount: 1
 
+# Backend release whose runtime configuration is expected. Defaults to Chart.appVersion.
+releaseVersion: ""
+
 # This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
 image:
-  repository: nginx
+  # Registry repository for the backend image from the selected release.
+  repository: ""
   # This sets the pull policy for images.
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   tag: ""
+  # Optional immutable digest. Takes precedence over tag.
+  digest: ""
+
+appEnv: production
+containerPort: 8080
+httpShutdownTimeout: 10s
+terminationGracePeriodSeconds: 75
+
+database:
+  existingSecret: faq-bot-api-db
+  key: DATABASE_URL
+  # Set to "" when the server CA is trusted by the image or TLS is configured differently.
+  caSecretName: faq-bot-pg-ca
+  caKey: ca.crt
+
+auth:
+  origin: ""
+  supabaseUrl: ""
+  existingSecret: faq-bot-api-auth
+  supabaseKey: SUPABASE_KEY
+  # Used by releases 0.0.3 and 0.0.4.
+  cursorKey: AGENT_CURSOR_KEY
+  allowInsecureHttp: false
+
+# Optional overrides for release 0.0.4.
+trial:
+  requests: null
+  days: null
 
 # This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
 imagePullSecrets: []
@@ -24,7 +56,7 @@ serviceAccount:
   # Specifies whether a service account should be created.
   create: true
   # Automatically mount a ServiceAccount's API credentials?
-  automount: true
+  automount: false
   # Annotations to add to the service account.
   annotations: {}
   # The name of the service account to use.
@@ -38,16 +70,17 @@ podAnnotations: {}
 # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
 podLabels: {}
 
-podSecurityContext: {}
-  # fsGroup: 2000
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
 
-securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
 
 # This is for setting up a service more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/
 service:
@@ -66,8 +99,8 @@ ingress:
   hosts:
     - host: chart-example.local
       paths:
-        - path: /
-          pathType: ImplementationSpecific
+        - path: /api
+          pathType: Prefix
   tls: []
     # - secretName: chart-example-tls
     #   hosts:
@@ -84,7 +117,7 @@ httpRoute:
   # Which Gateways this Route is attached to.
   parentRefs:
   - name: gateway
-    sectionName: http
+    sectionName: https
     # namespace: default
   # Hostnames matching HTTP header.
   hostnames:
@@ -94,7 +127,7 @@ httpRoute:
   - matches:
     - path:
         type: PathPrefix
-        value: /headers
+        value: /api
   #   filters:
   #   - type: RequestHeaderModifier
   #     requestHeaderModifier:
@@ -126,12 +159,18 @@ resources: {}
 # This is to setup the liveness and readiness probes more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
 livenessProbe:
   httpGet:
-    path: /
+    path: /health/live
     port: http
 readinessProbe:
   httpGet:
-    path: /
+    path: /health/ready
     port: http
+startupProbe:
+  httpGet:
+    path: /health/startup
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
 
 # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
 autoscaling:

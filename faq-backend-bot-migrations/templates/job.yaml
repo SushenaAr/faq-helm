@@ -1,0 +1,108 @@
+{{- $version := .Values.releaseVersion | default .Chart.AppVersion -}}
+{{- $schemaVersions := dict "0.0.1" 1 "0.0.2" 2 "0.0.3" 6 "0.0.4" 10 -}}
+{{- $schemaVersion := required "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3 or 0.0.4" (get $schemaVersions $version) -}}
+{{- $repository := required "image.repository must point to the backend image" .Values.image.repository -}}
+{{- $tag := .Values.image.tag | default $version -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate" (.Release.Name | trunc 55 | trimSuffix "-") }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/version: {{ $version | quote }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: prepare-database
+          image: {{ .Values.postgresClientImage | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              exec psql -X -w --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" \
+                --set=api_role="$API_ROLE" --set=expected_version="$EXPECTED_VERSION" <<'SQL'
+              {{- .Files.Get "sql/prepare.sql" | trim | nindent 14 }}
+              SQL
+          env: &psqlEnv
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: &databaseSecret
+                  name: {{ required "database.existingSecret is required" .Values.database.existingSecret | quote }}
+                  key: {{ .Values.database.key | quote }}
+            - name: API_ROLE
+              value: {{ required "database.apiRole is required" .Values.database.apiRole | quote }}
+            - name: EXPECTED_VERSION
+              value: {{ $schemaVersion | quote }}
+          securityContext: &containerSecurityContext
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          {{- if .Values.database.caSecretName }}
+          volumeMounts: &postgresCaMount
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+          {{- end }}
+        - name: migrate
+          {{- if .Values.image.digest }}
+          image: {{ printf "%s@%s" $repository .Values.image.digest | quote }}
+          {{- else }}
+          image: {{ printf "%s:%s" $repository $tag | quote }}
+          {{- end }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/migrate"]
+          env:
+            - name: APP_ENV
+              value: production
+            - name: MIGRATIONS_PATH
+              value: /migrations
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: *databaseSecret
+          securityContext: *containerSecurityContext
+          {{- if .Values.database.caSecretName }}
+          volumeMounts: *postgresCaMount
+          {{- end }}
+      containers:
+        - name: verify-and-grant
+          image: {{ .Values.postgresClientImage | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              exec psql -X -w --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" \
+                --set=api_role="$API_ROLE" --set=expected_version="$EXPECTED_VERSION" <<'SQL'
+              {{- .Files.Get "sql/verify-and-grant.sql" | trim | nindent 14 }}
+              SQL
+          env: *psqlEnv
+          securityContext: *containerSecurityContext
+          {{- if .Values.database.caSecretName }}
+          volumeMounts: *postgresCaMount
+          {{- end }}
+      {{- if .Values.database.caSecretName }}
+      volumes:
+        - name: pg-ca
+          secret:
+            secretName: {{ .Values.database.caSecretName | quote }}
+            items:
+              - key: {{ .Values.database.caKey | quote }}
+                path: ca.crt
+      {{- end }}

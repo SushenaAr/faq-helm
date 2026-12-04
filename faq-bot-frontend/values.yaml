@@ -1,0 +1,26 @@
+replicaCount: 1
+image:
+  repository: ""
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+resources: {}
+
+service:
+  port: 80
+
+# Expose the cabinet at the same HTTPS host as faq-backend-bot's /api.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+httpRoute:
+  enabled: false
+  parentRefs:
+    - name: gateway
+      sectionName: https
+  hostname: ""

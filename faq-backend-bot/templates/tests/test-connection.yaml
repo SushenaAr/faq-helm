@@ -1,15 +1,27 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: "{{ include "faq-backend-bot.fullname" . }}-test-connection"
+  name: {{ printf "%s-test-connection" (include "faq-backend-bot.fullname" . | trunc 47 | trimSuffix "-") | quote }}
   labels:
     {{- include "faq-backend-bot.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": test
 spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: wget
       image: busybox
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
       command: ['wget']
-      args: ['{{ include "faq-backend-bot.fullname" . }}:{{ .Values.service.port }}']
+      args:
+        - -qO-
+        - {{ printf "http://%s:%v/health/ready" (include "faq-backend-bot.fullname" .) .Values.service.port | quote }}
   restartPolicy: Never

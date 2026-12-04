@@ -1,0 +1,19 @@
+# Use the same backend image and release as faq-backend-bot.
+releaseVersion: ""
+image:
+  repository: ""
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+database:
+  existingSecret: faq-bot-migrations-db
+  key: DATABASE_URL
+  caSecretName: faq-bot-pg-ca
+  caKey: ca.crt
+  apiRole: faq_bot_app
+
+# The psql client verifies the schema and applies the release ACLs.
+postgresClientImage: postgres:17-alpine
+activeDeadlineSeconds: 600
