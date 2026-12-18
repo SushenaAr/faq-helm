@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: faq-ai
+spec:
+  selector: {app: faq-ai}
+  ports:
+  - port: 50051
+    targetPort: 50051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faq-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: faq-ai}
+  template:
+    metadata:
+      labels: {app: faq-ai}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+      - name: assets
+        persistentVolumeClaim: {claimName: {{ .Values.assets }}, readOnly: true}
+      - name: tls
+        secret: {secretName: faq-005-ai}
+      containers:
+      - name: grpc
+        image: {{ .Values.images.python | quote }}
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        command: [python, -B, -u, -m, faq_ai.grpc_probe]
+        args: ["--listen", "0.0.0.0:50051", "--tls-dir", "/tls", "--client-identity", "faq-backend.internal"]
+        env:
+        - {name: PYTHONPATH, value: "/ai/src:/ai/deps"}
+        volumeMounts:
+        - {name: assets, mountPath: /ai, subPath: ai, readOnly: true}
+        - {name: tls, mountPath: /tls, readOnly: true}
+        readinessProbe:
+          tcpSocket: {port: 50051}
+          periodSeconds: 10

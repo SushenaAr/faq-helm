@@ -1,4 +1,8 @@
-# faq-bot: PostgreSQL в Kubernetes (CloudNativePG)
+# FAQ Bot 0.0.5 в Kubernetes
+
+[Общий чарт с Supabase Auth и AI](deploy/0.0.5/README.md) · [Отдельные чарты с образами из реестра](DEPLOY.md)
+
+## PostgreSQL с CloudNativePG
 
 Инструкция по установке PostgreSQL в Kubernetes. Для готовой БД используйте
 [инструкцию по установке приложения](DEPLOY.md).
@@ -19,7 +23,9 @@ StorageClass local-path ──► оператор CloudNativePG ──► Clust
 | `cnpg/values-faq-bot-pg.yaml` | values кластера БД, чарт `cnpg/cluster` |
 | `faq-backend-bot/` | Helm-чарт Go API |
 | `faq-backend-bot-migrations/` | Helm-чарт Job для миграций PostgreSQL и выдачи прав API |
-| `faq-bot-frontend/` | Helm-чарт веб-кабинета из релиза 0.0.4 и Dockerfile для его сборки |
+| `faq-bot-frontend/` | Helm-чарт веб-кабинета из релиза 0.0.5 и Dockerfile для его сборки |
+| `faq-bot/` | Чарт faq-stack с Go API, кабинетом, Supabase Auth и проверочным Python gRPC-сервисом |
+| `deploy/0.0.5/` | Сборка на PVC, подготовка БД и сертификатов, проверки |
 
 ## Версии
 

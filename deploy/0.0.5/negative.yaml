@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: faq-005-negative
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsUser: 65532
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: check
+    image: busybox:1.37
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: ["ALL"]}
+    command: [/app/ai-check, -address, "faq-ai:50051", -server-name, faq-ai, -tls-dir, /tls, -expect, PermissionDenied]
+    volumeMounts:
+    - {name: assets, mountPath: /app, subPath: bin, readOnly: true}
+    - {name: tls, mountPath: /tls, readOnly: true}
+  volumes:
+  - name: assets
+    persistentVolumeClaim: {claimName: faq-005-assets, readOnly: true}
+  - name: tls
+    secret: {secretName: faq-005-other}

@@ -1,6 +1,6 @@
 {{- $version := .Values.releaseVersion | default .Chart.AppVersion -}}
-{{- if not (has $version (list "0.0.1" "0.0.2" "0.0.3" "0.0.4")) -}}
-  {{- fail "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3 or 0.0.4" -}}
+{{- if not (has $version (list "0.0.1" "0.0.2" "0.0.3" "0.0.4" "0.0.5")) -}}
+  {{- fail "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3, 0.0.4 or 0.0.5" -}}
 {{- end -}}
 {{- $repository := required "image.repository must point to the backend image" .Values.image.repository -}}
 {{- $tag := .Values.image.tag | default $version -}}
@@ -76,14 +76,27 @@ spec:
               value: {{ required "auth.origin is required" .Values.auth.origin | quote }}
             - name: AUTH_ALLOW_INSECURE_HTTP
               value: {{ .Values.auth.allowInsecureHttp | quote }}
-            {{- if has $version (list "0.0.3" "0.0.4") }}
+            {{- if has $version (list "0.0.3" "0.0.4" "0.0.5") }}
             - name: AGENT_CURSOR_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.auth.existingSecret | quote }}
-                  key: {{ required "auth.cursorKey is required for 0.0.3 and 0.0.4" .Values.auth.cursorKey | quote }}
+                  key: {{ required "auth.cursorKey is required for 0.0.3 and later" .Values.auth.cursorKey | quote }}
             {{- end }}
-            {{- if eq $version "0.0.4" }}
+            {{- if .Values.ai.enabled }}
+            {{- if ne $version "0.0.5" }}
+            {{- fail "ai.enabled requires releaseVersion 0.0.5" }}
+            {{- end }}
+            - name: AI_ADDRESS
+              value: {{ required "Set ai.address" .Values.ai.address | quote }}
+            - name: AI_SERVER_NAME
+              value: {{ required "Set ai.serverName" .Values.ai.serverName | quote }}
+            - name: AI_TLS_DIR
+              value: /run/faq-tls
+            - name: AI_TIMEOUT
+              value: {{ .Values.ai.timeout | quote }}
+            {{- end }}
+            {{- if has $version (list "0.0.4" "0.0.5") }}
             {{- if ne .Values.trial.requests nil }}
             - name: TRIAL_REQUESTS
               value: {{ .Values.trial.requests | quote }}
@@ -113,8 +126,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if or .Values.database.caSecretName .Values.volumeMounts }}
+          {{- if or .Values.ai.enabled .Values.database.caSecretName .Values.volumeMounts }}
           volumeMounts:
+            {{- if .Values.ai.enabled }}
+            - name: ai-tls
+              mountPath: /run/faq-tls
+              readOnly: true
+            {{- end }}
             {{- if .Values.database.caSecretName }}
             - name: pg-ca
               mountPath: /etc/pg-ca
@@ -124,8 +142,17 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-      {{- if or .Values.database.caSecretName .Values.volumes }}
+      {{- if or .Values.ai.enabled .Values.database.caSecretName .Values.volumes }}
       volumes:
+        {{- if .Values.ai.enabled }}
+        - name: ai-tls
+          secret:
+            secretName: {{ required "Set ai.tlsSecret" .Values.ai.tlsSecret | quote }}
+            items:
+              - {key: client.crt, path: client.crt}
+              - {key: client.key, path: client.key}
+              - {key: server-ca.crt, path: server-ca.crt}
+        {{- end }}
         {{- if .Values.database.caSecretName }}
         - name: pg-ca
           secret:

@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: faq-auth
+spec:
+  selector: {app: faq-auth}
+  ports:
+  - port: 8443
+    targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faq-auth
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: faq-auth}
+  template:
+    metadata:
+      labels: {app: faq-auth}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+      - name: pg
+        secret: {secretName: faq-bot-pg-ca, items: [{key: ca.crt, path: ca.crt}]}
+      - name: tls
+        secret: {secretName: faq-005-auth-tls}
+      - name: config
+        configMap: {name: faq-auth}
+      - name: key
+        secret: {secretName: faq-005-gateway}
+      containers:
+      - name: gotrue
+        image: {{ .Values.images.auth | quote }}
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        envFrom:
+        - secretRef: {name: faq-005-auth}
+        env:
+        - {name: GOTRUE_API_HOST, value: "127.0.0.1"}
+        - {name: GOTRUE_API_PORT, value: "9999"}
+        - {name: GOTRUE_DB_DRIVER, value: postgres}
+        - {name: GOTRUE_DB_NAMESPACE, value: auth}
+        - {name: GOTRUE_DB_MAX_POOL_SIZE, value: "5"}
+        - {name: GOTRUE_SITE_URL, value: {{ required "Set origin to the HTTPS URL of the cabinet" .Values.origin | quote }}}
+        - {name: API_EXTERNAL_URL, value: "https://faq-auth:8443/auth/v1"}
+        - {name: GOTRUE_JWT_ADMIN_ROLES, value: service_role}
+        - {name: GOTRUE_JWT_AUD, value: authenticated}
+        - {name: GOTRUE_JWT_DEFAULT_GROUP_NAME, value: authenticated}
+        - {name: GOTRUE_EXTERNAL_EMAIL_ENABLED, value: "true"}
+        - {name: GOTRUE_MAILER_AUTOCONFIRM, value: "true"}
+        - {name: GOTRUE_LOG_LEVEL, value: warn}
+        volumeMounts:
+        - {name: pg, mountPath: /pg, readOnly: true}
+      - name: gateway
+        image: {{ .Values.images.nginx | quote }}
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        command: ["nginx", "-c", "/config/nginx.conf", "-g", "daemon off;"]
+        volumeMounts:
+        - {name: config, mountPath: /config, readOnly: true}
+        - {name: tls, mountPath: /tls, readOnly: true}
+        - {name: key, mountPath: /gate, readOnly: true}
+        readinessProbe:
+          httpGet: {scheme: HTTPS, port: 8443, path: /health}
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: faq-auth
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    events { worker_connections 512; }
+    http {
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      access_log off;
+      server_tokens off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8443 ssl;
+        ssl_certificate /tls/tls.crt;
+        ssl_certificate_key /tls/tls.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        location = /health { proxy_pass http://127.0.0.1:9999/health; }
+        location ~ ^/auth/v1/(signup|token)$ {
+          include /gate/key.conf;
+          rewrite ^/auth/v1/(.*)$ /$1 break;
+          proxy_pass http://127.0.0.1:9999;
+        }
+        location / { return 404; }
+      }
+    }

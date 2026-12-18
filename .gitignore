@@ -1,0 +1,11 @@
+**/pki/
+**/__pycache__/
+deploy/*/build/
+*.key
+*.crt
+*.pem
+*.dump
+*.tgz
+*.env
+.env*
+*.local.yaml

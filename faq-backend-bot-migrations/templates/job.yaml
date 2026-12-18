@@ -1,6 +1,6 @@
 {{- $version := .Values.releaseVersion | default .Chart.AppVersion -}}
-{{- $schemaVersions := dict "0.0.1" 1 "0.0.2" 2 "0.0.3" 6 "0.0.4" 10 -}}
-{{- $schemaVersion := required "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3 or 0.0.4" (get $schemaVersions $version) -}}
+{{- $schemaVersions := dict "0.0.1" 1 "0.0.2" 2 "0.0.3" 6 "0.0.4" 10 "0.0.5" 14 -}}
+{{- $schemaVersion := required "releaseVersion must be one of 0.0.1, 0.0.2, 0.0.3, 0.0.4 or 0.0.5" (get $schemaVersions $version) -}}
 {{- $repository := required "image.repository must point to the backend image" .Values.image.repository -}}
 {{- $tag := .Values.image.tag | default $version -}}
 apiVersion: batch/v1
@@ -59,7 +59,7 @@ spec:
           {{- if .Values.database.caSecretName }}
           volumeMounts: &postgresCaMount
             - name: pg-ca
-              mountPath: /etc/pg-ca
+              mountPath: {{ .Values.database.caMountPath | quote }}
               readOnly: true
           {{- end }}
         - name: migrate
@@ -69,7 +69,11 @@ spec:
           image: {{ printf "%s:%s" $repository $tag | quote }}
           {{- end }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.assetsClaim }}
+          command: ["/app/migrate"]
+          {{- else }}
           command: ["/migrate"]
+          {{- end }}
           env:
             - name: APP_ENV
               value: production
@@ -79,7 +83,14 @@ spec:
               valueFrom:
                 secretKeyRef: *databaseSecret
           securityContext: *containerSecurityContext
-          {{- if .Values.database.caSecretName }}
+          {{- if .Values.assetsClaim }}
+          volumeMounts:
+            - {name: assets, mountPath: /app, subPath: bin, readOnly: true}
+            - {name: assets, mountPath: /migrations, subPath: backend/migrations, readOnly: true}
+            {{- if .Values.database.caSecretName }}
+            - {name: pg-ca, mountPath: {{ .Values.database.caMountPath | quote }}, readOnly: true}
+            {{- end }}
+          {{- else if .Values.database.caSecretName }}
           volumeMounts: *postgresCaMount
           {{- end }}
       containers:
@@ -97,12 +108,20 @@ spec:
           {{- if .Values.database.caSecretName }}
           volumeMounts: *postgresCaMount
           {{- end }}
-      {{- if .Values.database.caSecretName }}
+      {{- if or .Values.assetsClaim .Values.database.caSecretName }}
       volumes:
+        {{- if .Values.assetsClaim }}
+        - name: assets
+          persistentVolumeClaim:
+            claimName: {{ .Values.assetsClaim | quote }}
+            readOnly: true
+        {{- end }}
+        {{- if .Values.database.caSecretName }}
         - name: pg-ca
           secret:
             secretName: {{ .Values.database.caSecretName | quote }}
             items:
               - key: {{ .Values.database.caKey | quote }}
                 path: ca.crt
+        {{- end }}
       {{- end }}

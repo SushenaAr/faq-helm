@@ -36,11 +36,19 @@ auth:
   supabaseUrl: ""
   existingSecret: faq-bot-api-auth
   supabaseKey: SUPABASE_KEY
-  # Used by releases 0.0.3 and 0.0.4.
+  # Used by releases 0.0.3 and later.
   cursorKey: AGENT_CURSOR_KEY
   allowInsecureHttp: false
 
-# Optional overrides for release 0.0.4.
+# Optional mTLS client for a separately deployed gRPC service (0.0.5).
+ai:
+  enabled: false
+  address: "faq-ai:50051"
+  serverName: faq-ai
+  tlsSecret: faq-005-client
+  timeout: 5s
+
+# Optional overrides for release 0.0.4 and later.
 trial:
   requests: null
   days: null

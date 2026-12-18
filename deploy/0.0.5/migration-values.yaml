@@ -1,0 +1,8 @@
+assetsClaim: faq-005-assets
+image:
+  repository: busybox
+  tag: "1.37"
+database:
+  existingSecret: faq-005-migrator
+  caMountPath: /pg
+postgresClientImage: postgres:17

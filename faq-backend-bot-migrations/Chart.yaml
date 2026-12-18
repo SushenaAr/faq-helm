@@ -2,5 +2,5 @@ apiVersion: v2
 name: faq-backend-bot-migrations
 description: PostgreSQL migrations and API grants for FAQ Bot
 type: application
-version: 0.1.0
-appVersion: "0.0.4"
+version: 0.2.0
+appVersion: "0.0.5"

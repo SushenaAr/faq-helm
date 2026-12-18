@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: faq-api
+spec:
+  selector: {app: faq-api}
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faq-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: faq-api}
+  template:
+    metadata:
+      labels: {app: faq-api}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+      - name: assets
+        persistentVolumeClaim: {claimName: {{ .Values.assets }}, readOnly: true}
+      - name: pg
+        secret: {secretName: faq-bot-pg-ca, items: [{key: ca.crt, path: ca.crt}]}
+      - name: tls
+        secret: {secretName: faq-005-client}
+      containers:
+      - name: api
+        image: {{ .Values.images.go | quote }}
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {cpu: 500m, memory: 192Mi}
+        command: [/app/api]
+        envFrom:
+        - secretRef: {name: faq-005-app}
+        - secretRef: {name: faq-005-api-keys}
+        env:
+        - {name: APP_ENV, value: production}
+        - {name: HTTP_LISTEN_ADDR, value: ":8080"}
+        - {name: AUTH_ORIGIN, value: {{ required "Set origin to the HTTPS URL of the cabinet" .Values.origin | quote }}}
+        - {name: SUPABASE_URL, value: "https://faq-auth:8443"}
+        - {name: SSL_CERT_FILE, value: /tls/server-ca.crt}
+        - {name: AI_ADDRESS, value: "faq-ai:50051"}
+        - {name: AI_SERVER_NAME, value: faq-ai}
+        - {name: AI_TLS_DIR, value: /tls}
+        volumeMounts:
+        - {name: assets, mountPath: /app, subPath: bin, readOnly: true}
+        - {name: pg, mountPath: /pg, readOnly: true}
+        - {name: tls, mountPath: /tls, readOnly: true}
+        readinessProbe:
+          httpGet: {port: 8080, path: /health/ready}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {port: 8080, path: /health/live}
+          initialDelaySeconds: 15

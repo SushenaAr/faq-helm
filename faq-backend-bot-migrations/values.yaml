@@ -7,7 +7,9 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
+assetsClaim: "" # Optional PVC with bin/migrate and backend/migrations for the lab.
 database:
+  caMountPath: /etc/pg-ca
   existingSecret: faq-bot-migrations-db
   key: DATABASE_URL
   caSecretName: faq-bot-pg-ca
