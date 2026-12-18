@@ -7,3 +7,11 @@ images:
   python: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
   nginx: nginx:1.30.1-alpine
   auth: supabase/gotrue:v2.199.0
+
+# Kubespray profile with Cilium, NodeLocal DNSCache and CloudNativePG.
+networkPolicy:
+  enabled: false
+  webClientCIDRs: []
+  migrationJobs:
+    - faq-backend-bot-migrations-migrate
+    - faq-005-migrate

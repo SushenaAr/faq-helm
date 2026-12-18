@@ -1,0 +1,49 @@
+{{- if .Values.networkPolicy.enabled }}
+# NodeLocal DNSCache uses host networking. The control plane also runs
+# on a node, so neither identity is safely selected with an ipBlock.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: faq-infrastructure
+specs:
+  # On this two-node cluster the admin node reaches NodePort with the
+  # remote-node identity, outside the LAN CIDR seen by external clients.
+  - endpointSelector:
+      matchLabels: {app: faq-web}
+    ingress:
+      - fromEntities: [remote-node]
+        toPorts:
+          - ports: [{port: "8443", protocol: TCP}]
+  - endpointSelector:
+      matchExpressions:
+        - {key: app, operator: In, values: [faq-web, faq-api, faq-auth]}
+    egress:
+      - &dns
+        toEntities: [host]
+        toPorts:
+          - ports:
+              - {port: "53", protocol: UDP}
+              - {port: "53", protocol: TCP}
+  - endpointSelector:
+      matchExpressions:
+        - key: batch.kubernetes.io/job-name
+          operator: In
+          values: {{ .Values.networkPolicy.migrationJobs | toJson }}
+    egress:
+      - *dns
+  - endpointSelector:
+      matchLabels: {faq-bot.io/task: ai-check}
+    egress:
+      - *dns
+  - endpointSelector:
+      matchLabels: {cnpg.io/cluster: faq-bot-pg}
+    egress:
+      - *dns
+      - toEntities: [kube-apiserver]
+        toPorts:
+          - ports: [{port: "6443", protocol: TCP}]
+      - toEndpoints:
+          - matchLabels: {cnpg.io/cluster: faq-bot-pg}
+        toPorts:
+          - ports: [{port: "5432", protocol: TCP}]
+{{- end }}

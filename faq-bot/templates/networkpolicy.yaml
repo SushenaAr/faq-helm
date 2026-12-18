@@ -1,0 +1,153 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- if empty $np.webClientCIDRs }}
+{{- fail "Set networkPolicy.webClientCIDRs to the client LAN(s)" }}
+{{- end }}
+{{- if empty $np.migrationJobs }}
+{{- fail "Set networkPolicy.migrationJobs to the migration Job names" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-web
+spec:
+  podSelector:
+    matchLabels: {app: faq-web}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- range $np.webClientCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 8443}]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: faq-api}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-api
+spec:
+  podSelector:
+    matchLabels: {app: faq-api}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: faq-web}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: faq-auth}
+      ports: [{protocol: TCP, port: 8443}]
+    - to:
+        - podSelector:
+            matchLabels: {app: faq-ai}
+      ports: [{protocol: TCP, port: 50051}]
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: faq-bot-pg}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-auth
+spec:
+  podSelector:
+    matchLabels: {app: faq-auth}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: faq-api}
+      ports: [{protocol: TCP, port: 8443}]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: faq-bot-pg}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-ai
+spec:
+  podSelector:
+    matchLabels: {app: faq-ai}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: faq-api}
+        - podSelector:
+            matchLabels: {faq-bot.io/task: ai-check}
+      ports: [{protocol: TCP, port: 50051}]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-postgres
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: faq-bot-pg}
+  # CNPG egress is handled by the Cilium policy below.
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [faq-api, faq-auth]}
+        - podSelector:
+            matchExpressions:
+              - key: batch.kubernetes.io/job-name
+                operator: In
+                values: {{ $np.migrationJobs | toJson }}
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: faq-bot-pg}
+      ports: [{protocol: TCP, port: 5432}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: cloudnative-pg}
+      ports: [{protocol: TCP, port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-migrations
+spec:
+  podSelector:
+    matchExpressions:
+      - key: batch.kubernetes.io/job-name
+        operator: In
+        values: {{ $np.migrationJobs | toJson }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: faq-bot-pg}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: faq-ai-check
+spec:
+  podSelector:
+    matchLabels: {faq-bot.io/task: ai-check}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: faq-ai}
+      ports: [{protocol: TCP, port: 50051}]
+{{- end }}

@@ -34,4 +34,19 @@ test "$(grep -c '^kind: Deployment' <<< "$manifest")" = 4
 grep -Fq 'faq_ai.grpc_probe' <<< "$manifest"
 grep -Fq 'supabase/gotrue:' <<< "$manifest"
 grep -Fq 'nodePort: 30443' <<< "$manifest"
+if grep -q '^kind: .*NetworkPolicy' <<< "$manifest"; then
+  echo 'Network policies unexpectedly enabled without the Cilium profile' >&2
+  exit 1
+fi
+if helm template faq-stack faq-bot "${stack[@]}" --set networkPolicy.enabled=true >/dev/null 2>&1; then
+  echo 'An empty client CIDR list must fail' >&2
+  exit 1
+fi
+policy=(--set networkPolicy.enabled=true --set-string 'networkPolicy.webClientCIDRs[0]=192.0.2.0/24')
+helm lint faq-bot "${stack[@]}" "${policy[@]}"
+manifest=$(helm template faq-stack faq-bot "${stack[@]}" "${policy[@]}")
+test "$(grep -c '^kind: NetworkPolicy$' <<< "$manifest")" = 7
+test "$(grep -c '^kind: CiliumNetworkPolicy$' <<< "$manifest")" = 1
+grep -Fq '192.0.2.0/24' <<< "$manifest"
+grep -Fq 'toEntities: [kube-apiserver]' <<< "$manifest"
 echo 'Release rendering checks passed.'

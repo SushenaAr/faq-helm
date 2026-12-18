@@ -2,6 +2,7 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: faq-005-negative
+  labels: {faq-bot.io/task: ai-check}
 spec:
   restartPolicy: Never
   automountServiceAccountToken: false

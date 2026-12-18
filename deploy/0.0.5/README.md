@@ -2,14 +2,19 @@
 
 Общий чарт `faq-bot` разворачивает четыре сервиса одним релизом `faq-stack`. Понадобятся существующая БД CloudNativePG из [основной инструкции](../../README.md), StorageClass local-path и одна рабочая нода Linux amd64. Приложения читают сборки с одного PVC на этой ноде. Устанавливайте один экземпляр в namespace `faq-bot`. Используйте этот вариант отдельно от установки API и кабинета из собственного реестра.
 
+Для ограничения доступа между сервисами используйте [сетевой профиль Cilium](../../faq-bot/NETWORK.md). Он задаёт доверенные сети для кабинета и сохраняется в параметрах Helm.
+
 ## Обновление существующего faq-stack
 
 Из корня репозитория при уже подготовленных Secret и PVC сохраните текущий адрес кабинета и проверьте манифесты. При обновлении этой же версии заново выполнять первичную установку не нужно.
 
 ```bash
-origin=$(helm get values faq-stack -n faq-bot --all -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["origin"])')
-helm template faq-stack ./faq-bot -n faq-bot --set-string origin="$origin"
-helm upgrade faq-stack ./faq-bot -n faq-bot --set-string origin="$origin" --wait
+set -euo pipefail
+current=$(mktemp)
+trap 'rm -f -- "$current"' EXIT
+helm get values faq-stack -n faq-bot --all -o yaml > "$current"
+helm template faq-stack ./faq-bot -n faq-bot -f "$current"
+helm upgrade faq-stack ./faq-bot -n faq-bot -f "$current" --wait
 ```
 
 ## Первая установка на пустой БД

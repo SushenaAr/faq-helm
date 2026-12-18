@@ -1,4 +1,4 @@
 apiVersion: v2
 name: faq-bot
-version: 0.0.5
+version: 0.0.6
 appVersion: '0.0.5'
